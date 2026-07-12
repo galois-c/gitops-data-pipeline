@@ -1,0 +1,14 @@
+# Shared volume the pipeline stages hand data through: ingest writes raw/,
+# process writes processed/, viewer serves processed/.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pipeline-data
+  namespace: datapipe
+spec:
+  accessModes:
+    - ReadWriteOnce # single-node minikube: fine for all pods on the one node
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: standard # minikube's default dynamic provisioner

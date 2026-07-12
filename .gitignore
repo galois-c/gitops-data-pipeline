@@ -1,0 +1,5 @@
+# Local-only artifacts — never committed
+*.log
+.DS_Store
+kubeconfig*
+*.tmp

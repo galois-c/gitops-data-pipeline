@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The "dev" environment. In a real setup you'd have a sibling overlays/prod
+# with different schedules, replica counts, or resource limits. This is where
+# per-environment customization lives without duplicating the base manifests.
+resources:
+  - ../../base
+
+# Tag everything as the dev environment (metadata only, not selectors — so it
+# never clashes with immutable selector fields on re-sync).
+labels:
+  - pairs:
+      env: dev
+    includeSelectors: false

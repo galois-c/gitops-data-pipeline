@@ -1,0 +1,23 @@
+# The ArgoCD Application — itself a Git-managed manifest — tells ArgoCD what to
+# watch and how to reconcile it. Applying this once is the last manual `kubectl`
+# step; after that, Git drives everything.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: datapipe
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/galois-c/gitops-data-pipeline.git
+    targetRevision: main
+    path: k8s/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: datapipe
+  syncPolicy:
+    automated:
+      prune: true # delete resources removed from Git
+      selfHeal: true # revert manual drift back to Git state
+    syncOptions:
+      - CreateNamespace=true

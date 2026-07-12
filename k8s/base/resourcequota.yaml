@@ -1,0 +1,30 @@
+# --- Hardening: cap what the whole namespace can consume, and give every ---
+# --- container sane default requests/limits if one is ever omitted.       ---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: datapipe-quota
+  namespace: datapipe
+spec:
+  hard:
+    requests.cpu: "1"
+    requests.memory: 1Gi
+    limits.cpu: "2"
+    limits.memory: 2Gi
+    pods: "10"
+    persistentvolumeclaims: "2"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: datapipe-limits
+  namespace: datapipe
+spec:
+  limits:
+    - type: Container
+      default: # applied as limits if a container omits them
+        cpu: 250m
+        memory: 128Mi
+      defaultRequest: # applied as requests if a container omits them
+        cpu: 50m
+        memory: 64Mi

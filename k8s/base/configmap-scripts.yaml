@@ -1,0 +1,67 @@
+# The pipeline "code" lives here as a ConfigMap so the whole app is declarative
+# YAML in Git — no image to build, no registry. A stock python:slim image runs
+# these scripts. Edit a script, git push, and ArgoCD rolls out the change.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pipeline-scripts
+  namespace: datapipe
+data:
+  ingest.py: |
+    #!/usr/bin/env python3
+    """Ingest stage: write a batch of synthetic sensor readings into raw/."""
+    import json, os, time, random
+
+    RAW = "/data/raw"
+    os.makedirs(RAW, exist_ok=True)
+    batch = int(os.environ.get("BATCH_SIZE", "10"))
+    now = int(time.time())
+    written = 0
+    for i in range(batch):
+        reading = {
+            "ts": now + i,
+            "sensor": f"sensor-{random.randint(1, 5)}",
+            "temp_c": round(random.uniform(18.0, 27.0), 2),
+            "humidity": round(random.uniform(30.0, 70.0), 2),
+        }
+        path = os.path.join(RAW, f"{now}-{i}.json")
+        with open(path, "w") as f:
+            json.dump(reading, f)
+        written += 1
+    print(f"[ingest] wrote {written} readings to {RAW}")
+
+  process.py: |
+    #!/usr/bin/env python3
+    """Process stage: aggregate all raw readings into processed/latest.json."""
+    import json, os, glob, time
+
+    RAW = "/data/raw"
+    PROC = "/data/processed"
+    os.makedirs(PROC, exist_ok=True)
+
+    temps, humids = [], []
+    for fp in sorted(glob.glob(os.path.join(RAW, "*.json"))):
+        try:
+            with open(fp) as f:
+                d = json.load(f)
+            temps.append(d["temp_c"])
+            humids.append(d["humidity"])
+        except Exception as e:  # skip partial/corrupt files
+            print(f"[process] skip {fp}: {e}")
+
+    def stats(xs):
+        return {
+            "min": min(xs) if xs else None,
+            "max": max(xs) if xs else None,
+            "avg": round(sum(xs) / len(xs), 2) if xs else None,
+        }
+
+    summary = {
+        "generated_at": int(time.time()),
+        "readings": len(temps),
+        "temp_c": stats(temps),
+        "humidity": stats(humids),
+    }
+    with open(os.path.join(PROC, "latest.json"), "w") as f:
+        json.dump(summary, f, indent=2)
+    print(f"[process] aggregated {len(temps)} readings -> {PROC}/latest.json")
