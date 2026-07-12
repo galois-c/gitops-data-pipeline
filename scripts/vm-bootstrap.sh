@@ -27,4 +27,21 @@ echo ">> Waiting for ArgoCD to become ready (a few minutes on first pull)..."
 kubectl --context "$PROFILE" -n argocd rollout status deploy/argocd-server --timeout=300s
 kubectl --context "$PROFILE" -n argocd rollout status deploy/argocd-repo-server --timeout=300s
 
-echo ">> Done. ArgoCD is up. Next, from the Mac run scripts/tunnel.sh."
+# --- Argo Workflows (orchestration engine) -----------------------------------
+# Cluster-scoped so it can run workflows in the datapipe namespace. Pinned to a
+# k8s 1.28-compatible release.
+AWF_VERSION=v3.7.16
+echo ">> Installing Argo Workflows $AWF_VERSION..."
+kubectl --context "$PROFILE" create namespace argo --dry-run=client -o yaml \
+  | kubectl --context "$PROFILE" apply -f -
+kubectl --context "$PROFILE" -n argo apply --server-side --force-conflicts \
+  -f "https://github.com/argoproj/argo-workflows/releases/download/$AWF_VERSION/install.yaml"
+
+echo ">> Hardening the Argo executor so workflow pods pass the datapipe 'restricted' PSS..."
+kubectl --context "$PROFILE" -n argo patch configmap workflow-controller-configmap --type merge -p '{
+  "data": {"executor": "resources:\n  requests:\n    cpu: 10m\n    memory: 32Mi\n  limits:\n    cpu: 100m\n    memory: 64Mi\nsecurityContext:\n  runAsNonRoot: true\n  runAsUser: 1000\n  allowPrivilegeEscalation: false\n  readOnlyRootFilesystem: true\n  capabilities:\n    drop: [ALL]\n  seccompProfile:\n    type: RuntimeDefault\n"}
+}'
+kubectl --context "$PROFILE" -n argo rollout restart deploy/workflow-controller
+kubectl --context "$PROFILE" -n argo rollout status deploy/workflow-controller --timeout=180s
+
+echo ">> Done. ArgoCD + Argo Workflows are up. Next, from the Mac run scripts/tunnel.sh."

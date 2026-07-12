@@ -24,6 +24,8 @@ declarative YAML.
 | Path | What it is |
 |------|-----------|
 | `k8s/base/` | The pipeline as Kubernetes manifests (Kustomize base) |
+| `k8s/base/cronworkflow.yaml` | The Argo Workflows DAG (ingest→process, ordered) |
+| `k8s/base/workflow-rbac.yaml` | ServiceAccount + RBAC the workflow runs under |
 | `k8s/overlays/dev/` | Per-environment customization (the "dev" env) |
 | `argocd/application.yaml` | The ArgoCD `Application` — points ArgoCD at this repo |
 | `scripts/vm-bootstrap.sh` | (on VM) start minikube + install ArgoCD |
@@ -31,14 +33,30 @@ declarative YAML.
 | `scripts/get-argocd-password.sh` | (on Mac) fetch the ArgoCD admin password |
 
 ### The pipeline (all declarative — the "code" is a ConfigMap)
-- **`ingest` CronJob** (every 5 min) — writes a batch of synthetic sensor
-  readings to `raw/` on a shared volume.
-- **`process` CronJob** (every 5 min, offset 2 min) — aggregates `raw/` into
-  `processed/latest.json` (count, min/max/avg of temperature & humidity).
+- **`datapipe-pipeline` CronWorkflow** (Argo Workflows, every 5 min) — runs a
+  **DAG** that executes `ingest` then `process` **strictly in order**: process
+  starts only if ingest succeeds. This is the orchestration layer.
+  - `ingest` — writes a batch of synthetic sensor readings to `raw/`.
+  - `process` — aggregates `raw/` into `processed/latest.json` (count, min/max/avg).
 - **`viewer` Deployment + Service** — serves `processed/latest.json` over HTTP.
 
 No image is built and no registry is used: a stock, digest-pinned
 `python:3.12-slim` runs scripts mounted from `k8s/base/configmap-scripts.yaml`.
+
+### Two tools, two jobs
+| Tool | Role |
+|------|------|
+| **ArgoCD** | *Continuous delivery* — keeps the cluster matching Git (this repo). |
+| **Argo Workflows** | *Orchestration* — runs the pipeline steps as an ordered DAG with dependencies, retries, and per-step pods. |
+
+The Argo Workflows controller is bootstrap infra (installed once, like ArgoCD).
+The **pipeline itself** (`cronworkflow.yaml` + `workflow-rbac.yaml`) lives in Git
+and is deployed by ArgoCD — so the orchestration is GitOps-managed too.
+
+> **Hardening note:** Argo injects `init`/`wait` sidecars into every workflow
+> pod. Because the `datapipe` namespace enforces the `restricted` Pod Security
+> Standard, those injected containers must also be non-root / no-caps — done via
+> the controller's `executor.securityContext` (see `scripts/vm-bootstrap.sh`).
 
 ### Hardening (the "harden" in the pipeline)
 Every pod runs: non-root (`runAsUser: 1000`), no privilege escalation, **all
