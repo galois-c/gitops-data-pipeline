@@ -8,8 +8,8 @@ resources:
   - networkpolicy.yaml
   - pvc.yaml
   - configmap-scripts.yaml
-  - cronjob-ingest.yaml
-  - cronjob-process.yaml
+  - workflow-rbac.yaml
+  - cronworkflow.yaml
   - deployment-viewer.yaml
   - service-viewer.yaml
 

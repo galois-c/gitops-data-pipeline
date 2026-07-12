@@ -1,0 +1,76 @@
+# The orchestrated pipeline: a DAG that runs ingest -> process STRICTLY IN
+# ORDER (process starts only if ingest succeeds), on a schedule. This replaces
+# the two independent CronJobs — now it's a real workflow, not two clocks.
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: datapipe-pipeline
+  namespace: datapipe
+spec:
+  schedule: "*/5 * * * *" # kick off the pipeline every 5 minutes
+  concurrencyPolicy: Forbid # never overlap runs
+  startingDeadlineSeconds: 120
+  workflowSpec:
+    entrypoint: pipeline
+    serviceAccountName: pipeline-runner
+    podGC:
+      strategy: OnWorkflowSuccess # clean up finished step-pods
+    activeDeadlineSeconds: 600
+    securityContext: # --- pod-level hardening (also covers Argo's injected containers) ---
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: pipeline-data
+      - name: scripts
+        configMap:
+          name: pipeline-scripts
+      - name: tmp
+        emptyDir: {}
+    templates:
+      # The DAG — this is where "one by one" is enforced.
+      - name: pipeline
+        dag:
+          tasks:
+            - name: ingest
+              template: run-step
+              arguments:
+                parameters: [{ name: script, value: ingest.py }]
+            - name: process
+              template: run-step
+              dependencies: [ingest] # <-- process waits for ingest to succeed
+              arguments:
+                parameters: [{ name: script, value: process.py }]
+      # A reusable step: run one of the pipeline scripts in a hardened container.
+      - name: run-step
+        inputs:
+          parameters:
+            - name: script
+        container:
+          image: python:3.12-slim@sha256:423ed6ab25b1921a477529254bfeeabf5855151dc2c3141699a1bfc852199fbf
+          command: ["python", "/scripts/{{inputs.parameters.script}}"]
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            - { name: BATCH_SIZE, value: "25" }
+          securityContext: # --- container-level hardening ---
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
