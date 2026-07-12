@@ -3,7 +3,7 @@
 # writes a local kubeconfig so kubectl/argocd on the Mac drive the VM cluster.
 # Leave it running; open a second terminal for kubectl. Ctrl-C closes the tunnel.
 set -euo pipefail
-: "${VM:?set VM to your VM's ssh target first, e.g. export VM=user@your-vm-host}"
+: "${VM:?set VM to your ssh target first, e.g. export VM=user@your-vm-host}"
 PROFILE="${PROFILE:-gitops}"
 LOCAL_PORT="${LOCAL_PORT:-8443}"
 CERT_DIR="$HOME/.minikube-gitops"

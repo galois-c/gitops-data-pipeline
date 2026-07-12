@@ -37,7 +37,7 @@ spec:
                 - name: PYTHONDONTWRITEBYTECODE
                   value: "1"
                 - name: BATCH_SIZE
-                  value: "10"
+                  value: "25"
               securityContext: # --- Hardening (container level) ---
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
